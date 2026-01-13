@@ -35,9 +35,7 @@ namespace boostprocess = boost::process;
 #else
 // for boost 1.88 and later, include extra header for backward compatibility
 
-#include <boost/process/v1/args.hpp>
-#include <boost/process/v1/system.hpp>
-#include <boost/process/v1/io.hpp>
+#include <boost/process/v1.hpp>
 
 namespace boostprocess = boost::process::v1;
 

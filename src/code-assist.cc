@@ -37,6 +37,7 @@ struct Settings
   std::string              provider     = "claude";
   std::vector<std::string> configFiles  = {};
   bool                     printConfig  = false;
+  bool                     help         = false;
 };
 
 
@@ -203,7 +204,9 @@ struct CommandLineArgumentParser
 {
   void operator()(std::string_view arg)
   {
-    if (arg.rfind(pconfigFile, 0) != std::string::npos)
+    if (arg.rfind(phelp, 0) != std::string::npos)
+      opts.help = true;
+    else if (arg.rfind(pconfigFile, 0) != std::string::npos)
       opts = parseConfigFile(arg.substr(pconfigFile.size()), std::move(opts));
     else if (arg.rfind(pprovider, 0) != std::string::npos)
       opts.provider = arg.substr(pprovider.size());
@@ -230,6 +233,7 @@ struct CommandLineArgumentParser
   static const std::string phistoryFile;
   static const std::string pprintConfig;
   static const std::string pmodelConfig;
+  static const std::string phelp;
 };
 
 const std::string CommandLineArgumentParser::pconfigFile  = "--config=";
@@ -239,6 +243,7 @@ const std::string CommandLineArgumentParser::plang        = "--lang=";
 const std::string CommandLineArgumentParser::phistoryFile = "--history-file=";
 const std::string CommandLineArgumentParser::pprintConfig = "--print-config";
 const std::string CommandLineArgumentParser::pmodelConfig = "--model-file=";
+const std::string CommandLineArgumentParser::phelp        = "--help";
 
 
 
@@ -256,9 +261,42 @@ bool initialized(const Settings& settings)
   return settings.tools.exec() != defaultSettings.tools.exec();
 }
 
+[[noreturn]]
+void help(std::ostream& os, const std::vector<std::string>& args)
+{
+  os << args.front() << " {args} <CIN >COUT"
+     << "\n  AI assistant that can be used from IDEs that support external code reformatting tools."
+     << "\n  - prompts an AI model with text received on cin."
+     << "\n    the text follows the following formatting"
+     << "\n      code.."
+     << "\n      sep(*)"
+     << "\n      query"
+     << "\n    where sep is either --- for a new query, or +++ for a follow up prompt"
+     << "\n    a new prompt starts with an empty conversation history,"
+     << "\n    whereas a follow-up prompt includes the previous conversation history."
+     << "\n  - returns the code form the response on cout."
+     << "\n"
+     << "\n  arguments:"
+     << "\n    " << CommandLineArgumentParser::pconfigFile << "file"
+     << "\n    " << CommandLineArgumentParser::pprovider << "provider"
+     << "\n    " << CommandLineArgumentParser::pmodel << "model"
+     << "\n    " << CommandLineArgumentParser::plang << "lang"
+     << "\n    " << CommandLineArgumentParser::phistoryFile << "file"
+     << "\n    " << CommandLineArgumentParser::pprintConfig
+     << "\n    " << CommandLineArgumentParser::pmodelConfig << "file"
+     << "\n    " << CommandLineArgumentParser::phelp
+     << std::endl;
+
+  exit(0);
+}
+
+
 Settings configure(std::vector<std::string> args)
 {
   Settings res = parseArguments(args);
+
+  if (res.help)
+    help(std::cout, args);
 
   if (!initialized(res))
   {

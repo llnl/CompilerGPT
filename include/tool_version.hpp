@@ -1,1 +1,1 @@
-#define TOOL_VERSION "1.25.12.15"
+#define TOOL_VERSION "1.26.1.12"
