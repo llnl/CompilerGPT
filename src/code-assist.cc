@@ -73,13 +73,11 @@ CoderData extractCodeData(std::istream& is)
 
     if (line.rfind(INITIAL_PROMPT, 0) == 0)
     {
-      res.prompt     = line.substr(INITIAL_PROMPT.size());
       delimiterFound = true;
     }
     else if (line.rfind(FOLLOW_UP, 0) == 0)
     {
       res.followup   = true;
-      res.prompt     = line.substr(FOLLOW_UP.size());
       delimiterFound = true;
     }
     else
@@ -104,12 +102,20 @@ prepareConversationHistory(const Settings& settings, const CoderData& data)
   std::string        codeMarkdown;
 
   if (data.followup)
-    return llmtools::ConversationHistory{llmtools::readJsonFile(settings.tools.historyFile())};
+  {
+    llmtools::ConversationHistory res{llmtools::readJsonFile(settings.tools.historyFile())};
+
+    res.appendPrompt(data.prompt);
+  }
 
   std::stringstream             codeStream(data.code);
   llmtools::ConversationHistory res(settings.tools, settings.systemMsg);
+  std::string                   prompt =fileToMarkdown(settings.langMarker, codeStream, llmtools::SourceRange::all());
 
-  res.appendPrompt(fileToMarkdown(settings.langMarker, codeStream, llmtools::SourceRange::all()));
+  prompt += '\n';
+  prompt += data.prompt;
+
+  res.appendPrompt(std::move(prompt));
   return res;
 }
 
@@ -325,6 +331,9 @@ int main(int argc, char* argv[])
     return 0;
 
   CoderData                     data    = extractCodeData(std::cin);
+
+  std::cout << data.code << "\n**\n" << data.prompt << std::endl;
+
   llmtools::ConversationHistory history = prepareConversationHistory(settings, data);
 
   history = queryResponse(settings, std::move(history));
