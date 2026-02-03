@@ -13,14 +13,20 @@
 #if BOOST_VERSION < 108800
 
 #include <boost/process.hpp>
-
 namespace boostprocess = boost::process;
 
-#else
-// for boost 1.88 and later, include extra header for backward compatibility
+#elif BOOST_VERSION < 109000
+// for boost 1.88 and 1.89
+
+#include <boost/process/v1/args.hpp>
+#include <boost/process/v1/system.hpp>
+#include <boost/process/v1/io.hpp>
+#include <boost/process/v1/search_path.hpp>
+namespace boostprocess = boost::process::v1;
+
+#else // BOOST 1.90 and later
 
 #include <boost/process/v1.hpp>
-
 namespace boostprocess = boost::process::v1;
 
 #endif /* BOOST_VERSION */
