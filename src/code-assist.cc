@@ -17,15 +17,19 @@
 #include <chrono>
 #include <ctime>
 #include <boost/json.hpp>
+#include <boost/utility/string_view.hpp>
 
 #include "llmtools.hpp"
+
+using StringView = boost::string_view;
 
 
 struct CoderData
 {
-  std::string code     = {};
-  std::string prompt   = {};
-  bool        followup = false;
+  std::string code       = {};
+  std::string prompt     = {};
+  std::string langMarker = "";
+  bool        followup   = false;
 };
 
 struct Settings
@@ -40,6 +44,36 @@ struct Settings
   bool                     help         = false;
 };
 
+struct LineOptions
+{
+  std::string langMarker;
+};
+
+
+
+/// checks if the line contains the option and returns the option value
+std::string
+parseLineOpt(StringView line, std::string lopt, StringView opt)
+{
+  if (std::size_t pos = line.find(opt); pos != StringView::npos)
+  {
+    std::size_t lim = line.find(" ", pos);
+    if (lim == StringView::npos) lim = line.size();
+
+    lopt = std::string(line.begin() + pos, line.begin() + lim);
+  }
+
+  return lopt;
+}
+
+LineOptions
+parseLineOptions(StringView line, LineOptions lopts)
+{
+  lopts.langMarker = parseLineOpt(line, std::move(lopts.langMarker), " lang=");
+
+  return lopts;
+}
+
 
 /// reads input stream \p is until end into CoderData representation.
 /// \param  is the input stream
@@ -51,7 +85,8 @@ struct Settings
 ///    If the delimiter is "fup" CoderData::followup is set to true,
 ///    otherwise it remains false.
 ///    Any text that comes after the delimter is stored in CoderData::prompt.
-CoderData extractCodeData(std::istream& is)
+std::tuple<CoderData, LineOptions>
+processInputStream(std::istream& is, LineOptions lopt)
 {
   CoderData res;
 
@@ -64,16 +99,15 @@ CoderData extractCodeData(std::istream& is)
 
   while (!delimiterFound)
   {
-    //~ const auto& success = ;
-
     if (!std::getline(is, line)) throw std::runtime_error{"Invalid Prompt Formatting"};
-    //~ std::cerr << line << std::endl;
 
     line.append("\n");
 
     if (line.rfind(INITIAL_PROMPT, 0) == 0)
     {
       delimiterFound = true;
+
+      lopt = parseLineOptions(line, std::move(lopt));
     }
     else if (line.rfind(FOLLOW_UP, 0) == 0)
     {
@@ -93,24 +127,23 @@ CoderData extractCodeData(std::istream& is)
     res.prompt += line;
   }
 
-  return res;
+  return { res, lopt };
 }
 
 llmtools::ConversationHistory
-prepareConversationHistory(const Settings& settings, const CoderData& data)
+prepareConversationHistory(const Settings& settings, const LineOptions& lopt, const CoderData& data)
 {
-  std::string        codeMarkdown;
-
   if (data.followup)
   {
     llmtools::ConversationHistory res{llmtools::readJsonFile(settings.tools.historyFile())};
 
     res.appendPrompt(data.prompt);
+    return res;
   }
 
   std::stringstream             codeStream(data.code);
   llmtools::ConversationHistory res(settings.tools, settings.systemMsg);
-  std::string                   prompt =fileToMarkdown(settings.langMarker, codeStream, llmtools::SourceRange::all());
+  std::string                   prompt = fileToMarkdown(lopt.langMarker, codeStream, llmtools::SourceRange::all());
 
   prompt += '\n';
   prompt += data.prompt;
@@ -130,7 +163,7 @@ queryResponse(const Settings& settings, llmtools::ConversationHistory history)
     return history;
   }
 
-  return queryResponse(settings.tools, std::move(history));
+  return llmtools::queryResponse(settings.tools, std::move(history));
 }
 
 void
@@ -149,8 +182,6 @@ printResponse(std::ostream& os, const Settings&, const llmtools::ConversationHis
        << std::endl;
 }
 
-
-
 Settings
 parseConfigFile(std::string_view configFileName, Settings settings)
 {
@@ -163,10 +194,10 @@ parseConfigFile(std::string_view configFileName, Settings settings)
 
     config.tools = llmtools::settings(cnfobj["tools"].as_object(), config.tools);
 
-    config.systemMsg      = llmtools::loadField(cnfobj, "systemMsg",       config.systemMsg);
-    config.langMarker     = llmtools::loadField(cnfobj, "langMarker",      config.langMarker);
-    config.historyFile    = llmtools::loadField(cnfobj, "historyFile",     config.historyFile);
-    config.provider       = llmtools::loadField(cnfobj, "provider",        config.provider);
+    config.systemMsg   = llmtools::loadField(cnfobj, "systemMsg",   config.systemMsg);
+    config.langMarker  = llmtools::loadField(cnfobj, "langMarker",  config.langMarker);
+    config.historyFile = llmtools::loadField(cnfobj, "historyFile", config.historyFile);
+    config.provider    = llmtools::loadField(cnfobj, "provider",    config.provider);
 
     config.tools.historyFile() = config.historyFile;
 
@@ -330,11 +361,8 @@ int main(int argc, char* argv[])
   if (settings.printConfig)
     return 0;
 
-  CoderData                     data    = extractCodeData(std::cin);
-
-  std::cout << data.code << "\n**\n" << data.prompt << std::endl;
-
-  llmtools::ConversationHistory history = prepareConversationHistory(settings, data);
+  auto [coderdata, lineOptions] = processInputStream(std::cin, { settings.langMarker });
+  llmtools::ConversationHistory history = prepareConversationHistory(settings, lineOptions, coderdata);
 
   history = queryResponse(settings, std::move(history));
 
