@@ -813,6 +813,29 @@ filterMessageOutput( const Settings& settings,
          };
 }
 
+/// Returns the path to execute for program \p exe.
+///   A name without a directory component (e.g., "clang") is looked up
+///   in PATH, because boost::process (v1) does not search PATH when the
+///   executable is passed as a plain string. Names containing a '/'
+///   (absolute or relative paths) are returned unchanged.
+/// \param exe  program name or path
+/// \param what describes the program in error messages (e.g., "compiler")
+/// \throws std::runtime_error if \p exe is not found in PATH.
+std::string resolveExecutable(const std::string& exe, std::string_view what)
+{
+  if (exe.empty() || (exe.find('/') != std::string::npos))
+    return exe;
+
+  std::string res = boostprocess::search_path(exe).string();
+
+  if (res.empty())
+    throw std::runtime_error{ std::string{what} + " '" + exe + "' not found in PATH. "
+                              "Install it or set its full path in the config file."
+                            };
+
+  return res;
+}
+
 /// calls the compiler component
 CompilationResult
 invokeCompiler(const Settings& settings, GlobalVars& globals, llmtools::SourceRange kernelrng, std::vector<std::string> args)
@@ -840,7 +863,7 @@ invokeCompiler(const Settings& settings, GlobalVars& globals, llmtools::SourceRa
   std::future<std::string> outstr;
   std::future<std::string> errstr;
   std::future<int>         exitCode;
-  boostprocess::child      compilation( settings.compiler,
+  boostprocess::child      compilation( resolveExecutable(settings.compiler, "compiler"),
                                         boostprocess::args(args),
                                         boostprocess::std_in.close(),
                                         boostprocess::std_out > outstr,
@@ -1039,7 +1062,7 @@ invokeTestScript(const Settings& settings, GlobalVars& globals, const Placeholde
 
   splitArgs(testCall, args);
 
-  std::string              testHarness = args.front();
+  std::string              testHarness = resolveExecutable(args.front(), "test script");
 
   args.erase(args.begin());
 
@@ -1438,8 +1461,7 @@ struct CmdLineProc
       return { comp, CmdLineArgs::nocomp };
     }
 
-    if (comp.rfind("/", 0) != 0)
-      comp = boostprocess::search_path(comp).string();
+    comp = resolveExecutable(comp, "compiler");
 
     std::vector<std::string> args{"--version"};
     boost::asio::io_context  ios;
